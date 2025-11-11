@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Business Performance Graph</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      padding: 20px;
+      background: #f4f6f9;
+    }
+    #graph {
+      width: 100%;
+      height: 500px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      background: white;
+    }
+    .form-container {
+      margin-bottom: 20px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    input, select {
+      padding: 8px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+    input[type="color"] {
+      width: 60px;
+      padding: 2px;
+      cursor: pointer;
+    }
+    button {
+      padding: 8px 16px;
+      cursor: pointer;
+      border: none;
+      border-radius: 6px;
+      background: #0077cc;
+      color: white;
+      font-weight: bold;
+      transition: background 0.3s;
+    }
+    button:hover {
+      background: #005fa3;
+    }
+    button.remove-btn {
+      background: #dc3545;
+      margin-left: 10px;
+    }
+    button.remove-btn:hover {
+      background: #c82333;
+    }
+    .custom-alert {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+      z-index: 1000;
+      min-width: 300px;
+    }
+    .custom-alert-content {
+      text-align: center;
+    }
+    .custom-alert-buttons {
+      margin-top: 15px;
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+    }
+    .overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.5);
+      z-index: 999;
+    }
+    .user-header {
+      margin-bottom: 15px;
+      font-weight: bold;
+    }
+    .user-label {
+      display: inline-block;
+      margin-right: 10px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h2>📈 Business Performance Graph</h2>
+
+  <!-- Form -->
+  <div class="form-container">
+    <input type="text" id="userName" placeholder="Your Name">
+    <input type="text" id="xValue" placeholder="Time (e.g., Jan, Q1, 2025)">
+    <input type="number" id="yValue" placeholder="Value" step="0.01">
+    <input type="text" id="label" placeholder="Label (optional)">
+    <input type="color" id="colorPicker" value="#0077cc" title="Pick line & point color">
+    <button onclick="addPoint()">Add Data</button>
+  </div>
+
+  <!-- User filter -->
+  <div class="form-container">
+    <select id="userFilter" onchange="filterByUser()">
+      <option value="all">Show All</option>
+    </select>
+  </div>
+
+  <!-- Header with users -->
+  <div id="userHeader" class="user-header"></div>
+
+  <div id="graph"></div>
+
+  <!-- Custom Alert Dialog -->
+  <div class="overlay" id="overlay"></div>
+  <div class="custom-alert" id="customAlert">
+    <div class="custom-alert-content">
+      <h3>📊 Data Point</h3>
+      <p id="alertMessage"></p>
+      <div class="custom-alert-buttons">
+        <button onclick="closeAlert()">OK</button>
+        <button class="remove-btn" onclick="removeCurrentPoint()">Remove Point</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let usersData = {};
+    let currentPointIndex = -1;
+    let currentUserForPoint = null;
+    let traces = [];
+
+    let layout = {
+      margin: { t: 30 },
+      dragmode: "pan",
+      xaxis: { title: "Time", showgrid: true, gridcolor: "#e5e5e5" },
+      yaxis: { title: "Performance", showgrid: true, gridcolor: "#e5e5e5" },
+      plot_bgcolor: "#ffffff",
+      paper_bgcolor: "#ffffff",
+      font: { family: "Segoe UI, sans-serif", size: 14 }
+    };
+
+    let config = { scrollZoom: false, displayModeBar: true, responsive: true };
+
+    function addPoint() {
+      let userName = document.getElementById('userName').value.trim();
+      let x = document.getElementById('xValue').value.trim();
+      let y = parseFloat(document.getElementById('yValue').value);
+      let color = document.getElementById('colorPicker').value;
+      let label = document.getElementById('label').value;
+
+      if (!userName) { alert("Enter your name"); return; }
+      if (!x || isNaN(y)) { alert("Enter valid Time and Value"); return; }
+
+      y = parseFloat(y.toFixed(2));
+      label = label || `${x}: ${y}`;
+
+      if (!usersData[userName]) {
+        usersData[userName] = {
+          x: [], y: [], text: [],
+          line: { color: color, width: 3 },
+          marker: { color: color, size: 10, line: { width: 2, color: 'white' } }
+        };
+        addUserToHeader(userName, color);
+        addUserToFilter(userName);
+      }
+
+      usersData[userName].x.push(x);
+      usersData[userName].y.push(y);
+      usersData[userName].text.push(label);
+
+      redrawGraph();
+      document.getElementById('xValue').value = '';
+      document.getElementById('yValue').value = '';
+      document.getElementById('label').value = '';
+    }
+
+    function addUserToHeader(userName, color) {
+      const header = document.getElementById('userHeader');
+      const span = document.createElement('span');
+      span.className = 'user-label';
+      span.style.backgroundColor = color;
+      span.textContent = userName;
+      span.id = `user-${userName}`;
+      span.title = 'Click to delete user';
+      span.onclick = () => removeUser(userName);
+      header.appendChild(span);
+    }
+
+    function addUserToFilter(userName) {
+      const select = document.getElementById('userFilter');
+      const option = document.createElement('option');
+      option.value = userName;
+      option.textContent = userName;
+      select.appendChild(option);
+    }
+
+    function redrawGraph(filterUser) {
+      traces = [];
+      for (const user in usersData) {
+        if (filterUser && filterUser !== 'all' && filterUser !== user) continue;
+        const data = usersData[user];
+        traces.push({
+          x: data.x,
+          y: data.y,
+          text: data.text,
+          mode: 'lines+markers',
+          type: 'scatter',
+          line: data.line,
+          marker: data.marker,
+          name: user
+        });
+      }
+
+      Plotly.newPlot('graph', traces, layout, config).then(() => {
+        // Re-attach click event after each redraw
+        const graphDiv = document.getElementById('graph');
+        graphDiv.removeAllListeners?.('plotly_click'); // optional safe remove
+        graphDiv.on('plotly_click', function(data) {
+          let pointIndex = data.points[0].pointIndex;
+          currentPointIndex = pointIndex;
+
+          const userName = data.points[0].data.name;
+          currentUserForPoint = userName;
+          const userData = usersData[userName];
+
+          let x = userData.x[pointIndex];
+          let y = userData.y[pointIndex].toFixed(2);
+          let label = userData.text[pointIndex];
+
+          let message = `📊 Data Point\nUser: ${userName}\nLabel: ${label}\nTime: ${x}\nValue: ${y}`;
+          showCustomAlert(message);
+        });
+      });
+    }
+
+    function filterByUser() {
+      const select = document.getElementById('userFilter');
+      redrawGraph(select.value);
+    }
+
+    function removeUser(userName) {
+      if (confirm(`Remove all data for ${userName}?`)) {
+        delete usersData[userName];
+        const label = document.getElementById(`user-${userName}`);
+        if (label) label.remove();
+        const select = document.getElementById('userFilter');
+        for (let i = 0; i < select.options.length; i++) {
+          if (select.options[i].value === userName) { select.remove(i); break; }
+        }
+        redrawGraph();
+      }
+    }
+
+    function showCustomAlert(message) {
+      document.getElementById('alertMessage').textContent = message;
+      document.getElementById('customAlert').style.display = 'block';
+      document.getElementById('overlay').style.display = 'block';
+    }
+
+    function closeAlert() {
+      document.getElementById('customAlert').style.display = 'none';
+      document.getElementById('overlay').style.display = 'none';
+      currentPointIndex = -1;
+      currentUserForPoint = null;
+    }
+
+    function removeCurrentPoint() {
+      if (currentPointIndex !== -1 && currentUserForPoint) {
+        usersData[currentUserForPoint].x.splice(currentPointIndex, 1);
+        usersData[currentUserForPoint].y.splice(currentPointIndex, 1);
+        usersData[currentUserForPoint].text.splice(currentPointIndex, 1);
+        redrawGraph();
+        closeAlert();
+      }
+    }
+
+    document.addEventListener('keydown', function(event) {
+      if (event.key === 'Enter') addPoint();
+    });
+
+    // Initial empty graph
+    redrawGraph();
+  </script>
+</body>
+</html>
